@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.json">
+<title>SK Vision 360</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#05070c;color:#f4f7ff;font:15px/1.4 system-ui,sans-serif}
+#vr{position:fixed;inset:0;display:flex}.eye{position:relative;flex:1;overflow:hidden;background:#000}
+.eye>video{width:100%;height:100%;object-fit:cover}.stage,.world{position:absolute;inset:0}
+.win,.ring{position:absolute;left:50%;top:50%}
+.win{width:300px;margin:-120px 0 0 -150px;padding:10px;border-radius:22px;background:rgba(14,22,38,.82);border:1px solid #5ee0ff66;box-shadow:0 0 30px #5ee0ff33;text-align:center}
+.win.big{scale:1.3}.win iframe,.win video,.win img{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;display:block;background:#000}
+.bar{display:flex;gap:6px;justify-content:center;margin-top:8px}
+[data-a]{min:0;padding:10px 12px;border-radius:99px;border:1px solid #fff3;background:#ffffff1c;color:#fff;font:600 14px system-ui}
+[data-a].on{background:#5ee0ff;color:#001018;scale:1.12}
+.ring [data-a]{position:absolute;width:66px;height:66px;margin:-33px;padding:0;background:#102036ee;border:2px solid #5ee0ff;font-size:12px}
+.ring [data-a].on{background:#5ee0ff}
+.cur{position:absolute;width:22px;height:22px;margin:-11px;border-radius:50%;border:3px solid #fff;background:conic-gradient(#5ee0ff var(--d,0%),#0000 0)}
+.msg{position:absolute;left:0;right:0;bottom:10%;text-align:center;font-weight:600;text-shadow:0 1px 4px #000}
+big{display:block;font-size:46px;font-weight:700}
+#start{position:fixed;inset:0;overflow:auto;padding:20px;background:radial-gradient(at top,#12324a,#05070c 70%)}
+#start>div{max-width:440px;margin:auto;display:grid;gap:12px}h1{margin:0;font-size:36px}
+input,#go{font:16px system-ui;width:100%;padding:14px;border-radius:14px;border:1px solid #fff3;background:#ffffff14;color:#fff}
+input[type=checkbox]{width:auto}#go{background:#5ee0ff;color:#001018;font-weight:700}
+[hidden]{display:none!important}
+</style></head><body>
+<div id="vr"><div class="eye"><video playsinline muted autoplay></video><div class="stage"><div class="world"></div><div class="cur"></div><div class="msg"></div></div></div>
+<div class="eye"><video playsinline muted autoplay></video><div class="stage"><div class="world"></div><div class="cur"></div><div class="msg"></div></div></div></div>
+<div id="start"><div>
+<h1>SK Vision 360</h1>
+<div>Open your palm to see apps. Point and pinch to choose. No hands? Look at a button and hold.</div>
+<input id="yt" placeholder="YouTube link (optional)">
+<input id="note" placeholder="A note to see in VR (optional)">
+<input id="code" inputmode="numeric" maxlength="4" placeholder="Computer cast code (optional)">
+<label>Lens spacing <input id="ipd" type="range" min="-40" max="40" value="0"></label>
+<label><input id="mono" type="checkbox"> Single screen (try without VR box)</label>
+<button id="go">Start</button><div id="st"></div>
+</div></div>
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const eyes=$$('.eye'),cams=$$('.eye>video'),worlds=$$('.world'),stages=$$('.stage'),curs=$$('.cur');
+for(const id of ['yt','note','ipd']){try{$('#'+id).value=localStorage.getItem('v360'+id)??$('#'+id).value}catch{}}
+const head={y:0,p:0},wins={};let ring=null,hand=null,cast=null,moving=null,hl;
+const say=t=>$$('.msg').forEach(m=>m.textContent=t);
+function ori(e){if(e.alpha==null)return;const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,g=e.gamma*r;
+ const x=-Math.cos(a)*Math.sin(g)-Math.sin(a)*Math.sin(b)*Math.cos(g),y=-Math.sin(a)*Math.sin(g)+Math.cos(a)*Math.sin(b)*Math.cos(g);
+ head.y=Math.atan2(-x,y);head.p=Math.asin(Math.max(-1,Math.min(1,-Math.cos(b)*Math.cos(g))))}
+const ppd=()=>eyes[0].clientWidth/1.15; /* pixels per radian */
+const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function make(html,cls){return worlds.map((w,i)=>{const d=document.createElement('div');d.className=cls;d.innerHTML=html;
+ d.querySelectorAll('iframe,video').forEach(m=>{if(i)m.src&&(m.src+='&r=1')});w.append(d);return d})}
+function close(k){wins[k]?.els.forEach(e=>e.remove());delete wins[k];if(moving===k)moving=null}
+function open(k,body,buttons=''){close(k);const els=make(body+`<div class="bar">${buttons}<button data-a="move" data-k="${k}">Move</button><button data-a="close" data-k="${k}">Close</button></div>`,'win');
+ wins[k]={els,y:head.y,p:head.p};return els}
+const ytCmd=(f,func)=>f?.contentWindow.postMessage(JSON.stringify({event:'command',func,args:[]}),'*');
+let playing=true,sound=false;
+function youtube(){const m=$('#yt').value.match(/(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([\w-]{11})/),id=m?m[1]:'jfKfPfyJRdk';playing=true;sound=false;
+ open('yt',`<iframe allow="autoplay; encrypted-media" src="https://www.youtube.com/embed/${id}?enablejsapi=1&playsinline=1&autoplay=1&mute=1&rel=0"></iframe>`,'<button data-a="play">Play/Pause</button><button data-a="sound">Sound</button><button data-a="big" data-k="yt">Size</button>')}
+const apps={YouTube:youtube,
+ Cast(){if(!cast)return say('Enter the computer code on the start screen first');
+  open('cast','<video playsinline autoplay muted></video>','<button data-a="big" data-k="cast">Size</button>').forEach((e,i)=>{const v=e.querySelector('video');v.srcObject=cast;v.muted=i>0;v.play().catch(()=>{v.muted=true;v.play()})})},
+ Clock(){open('clock','<big class="t"></big><span class="d"></span>');tick()},
+ Weather(){const els=open('wx','<big>…</big><span>Finding your location</span>'),set=(a,b)=>els.forEach(e=>{e.querySelector('big').textContent=a;e.querySelector('span').textContent=b});
+  navigator.geolocation.getCurrentPosition(async p=>{try{const j=await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.coords.latitude}&longitude=${p.coords.longitude}&current=temperature_2m,wind_speed_10m`)).json();
+   set(Math.round(j.current.temperature_2m)+'°C','Wind '+j.current.wind_speed_10m+' km/h')}catch{set('!','Weather needs internet')}},()=>set('!','Allow location to see weather'))},
+ Notes(){open('note','<h3></h3>').forEach(e=>e.querySelector('h3').textContent=$('#note').value||'Type a note on the start screen')},
+ Photo(){const v=cams[0],c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);open('photo',`<img src="${c.toDataURL('image/jpeg')}">Long-press later to save`)},
+ Center(){Object.values(wins).forEach((w,i)=>{w.y=head.y-i*.9;w.p=head.p})},
+ 'Close all'(){Object.keys(wins).forEach(close)}};
+function tick(){const d=new Date();$$('.t').forEach(e=>e.textContent=d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}));$$('.d').forEach(e=>e.textContent=d.toDateString())}
+setInterval(tick,5000);
+function hideRing(){ring?.els.forEach(e=>e.remove());ring=null}
+function showRing(x,y){hideRing();const W=eyes[0].clientWidth,H=eyes[0].clientHeight,R=Math.min(W,H)*.32,n=Object.keys(apps);
+ x=Math.max(R+34,Math.min(W-R-34,x));y=Math.max(R+34,Math.min(H-R-34,y));
+ const els=make(n.map((k,i)=>{const a=i/n.length*6.283;return `<button data-a="app" data-k="${k}" style="left:${Math.sin(a)*R}px;top:${-Math.cos(a)*R}px">${k}</button>`}).join(''),'ring');
+ ring={els,y:head.y-(x-W/2)/ppd(),p:head.p-(y-H/2)/ppd()}}
+function run(el){const {a,k}=el.dataset,f=()=>wins.yt?.els.map(e=>e.querySelector('iframe'));
+ if(moving){moving=null;return}
+ if(a==='app'){hideRing();apps[k]()}else if(a==='close')close(k);else if(a==='move')moving=k;
+ else if(a==='big')wins[k].els.forEach(e=>e.classList.toggle('big'));
+ else if(a==='play'){playing=!playing;f().forEach(x=>ytCmd(x,playing?'playVideo':'pauseVideo'))}
+ else if(a==='sound'){sound=!sound;ytCmd(f()[0],sound?'unMute':'mute')}}
+function place(o){const x=wrap(head.y-o.y)*ppd(),y=(head.p-o.p)*ppd();o.els.forEach(e=>{e.style.transform=`translate(${x}px,${y}px)`;e.style.visibility=Math.abs(x)>eyes[0].clientWidth*1.3?'hidden':''})}
+let last=null,hold=0,done=false,lost=0,pinch=false,palm=0,fist=0,down=0,prev=0,vt=-1,locked=false;
+const cur={x:0,y:0};const D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-prev)/1000);prev=now;
+ const v=cams[0],W=eyes[0].clientWidth,H=eyes[0].clientHeight;
+ if(hl&&v.videoWidth&&v.currentTime!==vt){vt=v.currentTime;const lm=hl.detectForVideo(v,now).landmarks[0];
+  const s=Math.max(W/v.videoWidth,H/v.videoHeight),w=v.videoWidth*s,h=v.videoHeight*s;
+  hand=lm?lm.map(p=>[p.x*w+(W-w)/2,p.y*h+(H-h)/2]):null}
+ if(moving&&wins[moving]){wins[moving].y=head.y;wins[moving].p=head.p}
+ Object.values(wins).forEach(place);if(ring)place(ring);
+ let open_=false,click=false,tx=W/2,ty=H/2;
+ if(hand){const P=hand,s=D(P[0],P[9])||1,up=[[8,6],[12,10],[16,14],[20,18]].filter(([t,j])=>D(P[0],P[t])>D(P[0],P[j])*1.15).length,pd=D(P[4],P[8])/s;
+  open_=up===4&&pd>.55;[tx,ty]=P[8];
+  if(!pinch&&pd<.3){pinch=click=true}else if(pinch&&pd>.48)pinch=false;
+  palm=open_?palm+dt:0;if(!open_)locked=false;
+  if(palm>.45&&!locked){showRing(P[9][0],P[9][1]);locked=true}
+  fist=up===0&&D(P[0],P[8])/s<1.1?fist+dt:0;if(fist>.6){hideRing();moving=null}
+ }else{pinch=false;palm=0;locked=false;down=head.p<-.8?down+dt:0;if(down>1&&!ring){showRing(W/2,H/2);down=-3}}
+ cur.x+=(tx-cur.x)*(hand?.45:1);cur.y+=(ty-cur.y)*(hand?.45:1);
+ const base=stages[0].getBoundingClientRect();
+ let el=open_?null:$$('.stage')[0]&&[...stages[0].querySelectorAll('[data-a]')].filter(b=>{const r=b.getBoundingClientRect(),x=cur.x+base.left,y=cur.y+base.top;return x>r.left-6&&x<r.right+6&&y>r.top-6&&y<r.bottom+6}).pop();
+ if(el){lost=now}else if(click&&last&&now-lost<300)el=last;
+ if(el!==last){last=el;hold=0;done=false;$$('.on').forEach(b=>b.classList.remove('on'));
+  if(el){const i=[...stages[0].querySelectorAll('[data-a]')].indexOf(el);stages.forEach(s=>s.querySelectorAll('[data-a]')[i]?.classList.add('on'))}}
+ if(el&&!done){hold+=dt;if(click||hold>1.2){done=true;run(el)}}else if(click&&moving)moving=null;
+ curs.forEach(c=>{c.style.left=cur.x+'px';c.style.top=cur.y+'px';c.style.setProperty('--d',(el&&!done?hold/1.2*100:0)+'%')})}
+async function loadHands(){try{say('Loading hand tracking…');const b='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+ const {FilesetResolver:F,HandLandmarker:L}=await import(b+'/vision_bundle.mjs'),files=await F.forVisionTasks(b+'/wasm');
+ const o=d=>({baseOptions:{delegate:d,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'},runningMode:'VIDEO',numHands:1});
+ hl=await L.createFromOptions(files,o('GPU')).catch(()=>L.createFromOptions(files,o('CPU')));say('Show your open palm');setTimeout(()=>say(''),5000)}
+ catch{say('Hand tracking failed. Look at buttons to select')}}
+function connect(code){const s=document.createElement('script');s.src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+ s.onload=()=>{const p=new Peer({config:{iceServers:[{urls:'stun:stun.l.google.com:19302'}]}});
+  p.on('open',id=>{const c=p.connect('skvision-cast-'+code,{reliable:true});c.on('open',()=>c.send({hello:id}))});
+  p.on('call',c=>{c.answer();c.on('stream',m=>{if(cast!==m){cast=m;apps.Cast()}})});p.on('error',e=>say('Cast: '+e.type))};document.head.append(s)}
+$('#go').onclick=async()=>{for(const id of ['yt','note','ipd'])try{localStorage.setItem('v360'+id,$('#'+id).value)}catch{}
+ try{if(window.DeviceOrientationEvent?.requestPermission)await DeviceOrientationEvent.requestPermission()}catch{}
+ let m;try{m=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:960}}})}catch{return $('#st').textContent='Camera blocked. Open the https link in Safari or Chrome and allow camera.'}
+ addEventListener('deviceorientation',ori);cams.forEach(v=>{v.srcObject=m;v.play()});
+ const mono=$('#mono').checked,d=+$('#ipd').value;eyes[1].hidden=mono;stages.forEach((s,i)=>s.style.transform=`translateX(${mono?0:i?-d:d}px)`);
+ $('#start').hidden=true;document.documentElement.requestFullscreen?.().then(()=>screen.orientation.lock?.('landscape')).catch(()=>{});
+ navigator.wakeLock?.request('screen').catch(()=>{});if($('#code').value)connect($('#code').value);requestAnimationFrame(loop);loadHands()};
+</script></body></html>
